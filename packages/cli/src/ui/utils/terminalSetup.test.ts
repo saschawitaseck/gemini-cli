@@ -182,7 +182,7 @@ describe('terminalSetup', () => {
     });
 
     it('should not write when an existing keybindings file cannot be read', async () => {
-      process.env['TERM_PROGRAM'] = 'vscode';
+      vi.stubEnv('TERM_PROGRAM', 'vscode');
       mocks.readFile.mockRejectedValue(
         Object.assign(new Error('EBUSY: resource busy or locked'), {
           code: 'EBUSY',
