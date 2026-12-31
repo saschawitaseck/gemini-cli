@@ -778,6 +778,8 @@ describe('GrepTool', () => {
       ['**/*.ts', ['app.ts', 'src/a.ts']],
       ['src/**', ['src/a.ts', 'src/b.tsx', 'src/ui/c.tsx']],
       ['src/**/*.ts', ['src/a.ts']],
+      ['a.ts', ['src/a.ts']],
+      ['!*.ts', ['src/b.tsx', 'src/ui/c.tsx']],
     ] as Array<[string, string[]]>)(
       'matches the same files as ripgrep for %s',
       async (includePattern, expected) => {
@@ -789,6 +791,29 @@ describe('GrepTool', () => {
           expect(matched, `${strategy} with ${includePattern}`).toEqual(
             expected,
           );
+        }
+      },
+    );
+
+    it.each(['git', 'grep'] as const)(
+      'passes simple include patterns to %s before filtering results',
+      async (strategy) => {
+        vi.mocked(execStreaming).mockClear();
+        await search('**/*.{ts,tsx}', strategy);
+        const calls = vi
+          .mocked(execStreaming)
+          .mock.calls.filter(([command]) => command === strategy);
+        expect(calls).toHaveLength(1);
+        const args = calls[0][1];
+        if (strategy === 'git') {
+          expect(args.slice(-3)).toEqual([
+            '--',
+            ':(glob)**/*.ts',
+            ':(glob)**/*.tsx',
+          ]);
+        } else {
+          expect(args).toContain('--include=*.ts');
+          expect(args).toContain('--include=*.tsx');
         }
       },
     );

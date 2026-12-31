@@ -85,6 +85,53 @@ export interface GrepToolParams {
   total_max_matches?: number;
 }
 
+/**
+ * Returns file name patterns that let git grep and system grep skip files
+ * before producing output. They select a superset of the files accepted by the
+ * include matcher, which still applies the exact filter afterwards. An empty
+ * array means that no safe native prefilter is available.
+ */
+function getIncludePrefilters(includePattern: string): string[] {
+  const pattern = includePattern.replace(/\\/g, '/');
+  // Leave other syntax, such as negations and character classes, to the
+  // include matcher.
+  if (!/^[A-Za-z0-9_.*/,{}-]+$/.test(pattern)) {
+    return [];
+  }
+
+  const segments = pattern.split('/');
+  const fileName = segments.pop() ?? '';
+  if (segments.some((segment) => /[{},]/.test(segment))) {
+    return [];
+  }
+
+  let candidates = [fileName];
+  if (/[{},]/.test(fileName)) {
+    const match =
+      /^([A-Za-z0-9_.*-]*)\{([A-Za-z0-9_.*-]+(?:,[A-Za-z0-9_.*-]+)+)\}([A-Za-z0-9_.*-]*)$/.exec(
+        fileName,
+      );
+    if (!match) {
+      return [];
+    }
+    const [, prefix, options, suffix] = match;
+    candidates = options.split(',').map((option) => prefix + option + suffix);
+  }
+
+  if (
+    candidates.length > 32 ||
+    candidates.some(
+      (candidate) =>
+        candidate === '*' ||
+        candidate.includes('**') ||
+        candidate.includes('..'),
+    )
+  ) {
+    return [];
+  }
+  return [...new Set(candidates)];
+}
+
 class GrepToolInvocation extends BaseToolInvocation<
   GrepToolParams,
   ToolResult
@@ -455,6 +502,9 @@ class GrepToolInvocation extends BaseToolInvocation<
       const matchesInclude = include_pattern
         ? this.createIncludeMatcher(include_pattern)
         : null;
+      const includePrefilters = include_pattern
+        ? getIncludePrefilters(include_pattern)
+        : [];
 
       // --- Strategy 1: git grep ---
       const isGit = isGitRepository(absolutePath);
@@ -473,9 +523,11 @@ class GrepToolInvocation extends BaseToolInvocation<
         if (max_matches_per_file) {
           gitArgs.push('--max-count', max_matches_per_file.toString());
         }
-        // The include pattern is applied to the results below, because git
-        // pathspecs do not support brace expansion and treat `**/` differently
-        // from the globs that ripgrep accepts.
+        if (includePrefilters.length > 0) {
+          // Glob magic with a leading **/ matches file names at every depth,
+          // including the search directory itself.
+          gitArgs.push('--', ...includePrefilters.map((p) => `:(glob)**/${p}`));
+        }
 
         try {
           const generator = execStreaming('git', gitArgs, {
@@ -546,8 +598,9 @@ class GrepToolInvocation extends BaseToolInvocation<
         if (max_matches_per_file) {
           grepArgs.push('--max-count', max_matches_per_file.toString());
         }
-        // The include pattern is applied to the results below, because
-        // --include only matches file names and has no brace support.
+        for (const p of includePrefilters) {
+          grepArgs.push(`--include=${p}`);
+        }
         grepArgs.push(pattern);
         grepArgs.push('.');
 
