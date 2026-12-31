@@ -51,9 +51,6 @@ export class McpClientManager {
     extensionName: string;
   }> = [];
 
-  private mainToolRegistry: ToolRegistry | undefined;
-  private mainPromptRegistry: PromptRegistry | undefined;
-  private mainResourceRegistry: ResourceRegistry | undefined;
   private mainRegistries: RegistrySet | undefined;
 
   /**
@@ -93,9 +90,6 @@ export class McpClientManager {
     promptRegistry: PromptRegistry;
     resourceRegistry: ResourceRegistry;
   }) {
-    this.mainToolRegistry = registries.toolRegistry;
-    this.mainPromptRegistry = registries.promptRegistry;
-    this.mainResourceRegistry = registries.resourceRegistry;
     // Keep the caller's object so repeated main-agent discoveries register the
     // same reference instead of adding a new entry each time.
     this.mainRegistries = registries;
@@ -178,23 +172,22 @@ export class McpClientManager {
   }
 
   findResourceByUri(uri: string): MCPResource | undefined {
-    if (!this.mainResourceRegistry) return undefined;
+    const resourceRegistry = this.mainRegistries?.resourceRegistry;
+    if (!resourceRegistry) return undefined;
 
     // Try serverName:uri format first
-    const qualifiedMatch = this.mainResourceRegistry.findResourceByUri(uri);
+    const qualifiedMatch = resourceRegistry.findResourceByUri(uri);
     if (qualifiedMatch) {
       return qualifiedMatch;
     }
 
     // Try direct URI match
-    return this.mainResourceRegistry
-      .getAllResources()
-      .find((r) => r.uri === uri);
+    return resourceRegistry.getAllResources().find((r) => r.uri === uri);
   }
 
   getAllResources(): MCPResource[] {
-    if (!this.mainResourceRegistry) return [];
-    return this.mainResourceRegistry.getAllResources();
+    if (!this.mainRegistries?.resourceRegistry) return [];
+    return this.mainRegistries.resourceRegistry.getAllResources();
   }
 
   removeRegistries(registries: {
@@ -495,9 +488,9 @@ export class McpClientManager {
 
           const targetRegistries =
             registries ??
-            (this.mainToolRegistry &&
-            this.mainPromptRegistry &&
-            this.mainResourceRegistry
+            (this.mainRegistries?.toolRegistry &&
+            this.mainRegistries.promptRegistry &&
+            this.mainRegistries.resourceRegistry
               ? this.mainRegistries
               : undefined);
 
